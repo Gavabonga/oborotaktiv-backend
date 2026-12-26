@@ -1,0 +1,26 @@
+# Render Blueprint for the free API prototype.
+# Use this file as render.yaml in the root of a repository whose root is backend/.
+# DATABASE_URL and CORS_ORIGIN are filled in the Render Dashboard.
+services:
+  - type: web
+    name: oborotaktiv-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8001"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        sync: false
+      # Clean remote database: tariffs are initialized, demo users are not created.
+      # For a private prototype only, set SEED_DEMO to "true" and use a separate DB.
+      - key: SEED_DEMO
+        value: "false"
