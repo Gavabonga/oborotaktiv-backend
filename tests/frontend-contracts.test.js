@@ -88,7 +88,7 @@ test('frontend UX keeps verification copy, cabinet access and deal status respon
     JSON.stringify({ verification, deal, navigation });
   `, context);
   const parsed = JSON.parse(result);
-  assert.match(parsed.verification, /документов и реквизитов/);
+  assert.match(parsed.verification, /ИНН, юридическое название компании и контактный email/);
   assert.doesNotMatch(parsed.verification, /documents/);
   assert.match(parsed.deal, /class="deal-layout"/);
   assert.doesNotMatch(parsed.deal, /grid-template-columns:minmax/);

@@ -86,6 +86,18 @@ CREATE TABLE IF NOT EXISTS partner_requests (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS request_files (
+  id TEXT PRIMARY KEY,
+  deal_id TEXT NOT NULL REFERENCES deals(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  partner_request_id TEXT REFERENCES partner_requests(id),
+  filename TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),

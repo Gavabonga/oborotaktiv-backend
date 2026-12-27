@@ -187,3 +187,28 @@ test('non-admin cannot use cleanup or delete users', async () => {
   await request(app).post('/api/admin/users/cleanup').set('Authorization', `Bearer ${login.body.token}`).send({}).expect(403);
   await request(app).delete('/api/admin/users/u_newco').set('Authorization', `Bearer ${login.body.token}`).expect(403);
 });
+
+test('audit files: upload, attach to partner request, download with access checks', async () => {
+  const login = await request(app).post('/api/auth/login').send({ email: 'company@demo.ru', password: 'demo1234' }).expect(200);
+  const token = login.body.token;
+  const deal = await request(app).post('/api/deals').set('Authorization', `Bearer ${token}`).send({ listingId: 'l2' });
+  assert.ok([200, 201].includes(deal.status));
+  const dealId = deal.body.item.id;
+  const pdf = Buffer.from('%PDF-1.4 test audit document').toString('base64');
+  const uploaded = await request(app).post(`/api/deals/${dealId}/files`).set('Authorization', `Bearer ${token}`).send({ filename: 'Отчёт.pdf', data: pdf }).expect(201);
+  const fileId = uploaded.body.item.id;
+  assert.equal(uploaded.body.item.mime, 'application/pdf');
+  // Неверная сигнатура: файл .pdf без содержимого PDF
+  await request(app).post(`/api/deals/${dealId}/files`).set('Authorization', `Bearer ${token}`).send({ filename: 'fake.pdf', data: Buffer.from('plain text').toString('base64') }).expect(400);
+  // Неподдерживаемое расширение
+  await request(app).post(`/api/deals/${dealId}/files`).set('Authorization', `Bearer ${token}`).send({ filename: 'script.exe', data: pdf }).expect(400);
+  const created = await request(app).post(`/api/deals/${dealId}/partner-requests`).set('Authorization', `Bearer ${token}`).send({ service: 'audit', comment: 'Тест', fileIds: [fileId] }).expect(201);
+  assert.deepEqual(created.body.fileIds, [fileId]);
+  // Файл уже прикреплён: повторная привязка запрещена
+  await request(app).post(`/api/deals/${dealId}/partner-requests`).set('Authorization', `Bearer ${token}`).send({ service: 'audit', fileIds: [fileId] }).expect(400);
+  const list = await request(app).get(`/api/deals/${dealId}/files`).set('Authorization', `Bearer ${token}`).expect(200);
+  assert.equal(list.body.items.find(item => item.id === fileId).partnerRequestId, created.body.item.id);
+  const download = await request(app).get(`/api/files/${fileId}`).set('Authorization', `Bearer ${token}`).buffer(true).parse((res, cb) => { const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); }).expect(200);
+  assert.equal(download.body.toString(), '%PDF-1.4 test audit document');
+  await request(app).get(`/api/files/${fileId}`).set('Authorization', `Bearer ${(await request(app).post('/api/auth/login').send({ email: 'individual@demo.ru', password: 'demo1234' })).body.token}`).expect(403);
+});

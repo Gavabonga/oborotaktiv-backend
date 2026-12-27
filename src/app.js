@@ -7,7 +7,7 @@ const app = express();
 const ready = initDb();
 
 app.use(cors({ origin: config.corsOrigin === '*' ? '*' : config.corsOrigin.split(',') }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '8mb' }));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok', database: useMemory ? 'memory-postgresql' : 'postgresql' }));
 app.use('/api/auth', require('./routes/auth'));
