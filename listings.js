@@ -55,7 +55,7 @@ router.post('/', authRequired, requireRole('company'), asyncHandler(async (req, 
   if (!cleanLocation) return res.status(400).json({ error: 'Укажите город' });
   const listing = {
     id: uid('l'), owner_id: user.id, type, category, subcategory: subcategory || null, title: String(title).trim(), description: String(description).trim(), condition,
-    specs: JSON.stringify(specs), price: Number(price), rent_period: type === 'rent' ? rentPeriod || 'мес.' : null, deposit: deposit === undefined ? null : Number(deposit), location: cleanLocation,
+    specs: JSON.stringify(specs), price: Number(price), rent_period: type === 'rent' ? rentPeriod || 'мес.' : null, deposit: type === 'purchase' ? null : deposit === undefined ? null : Number(deposit), location: cleanLocation,
     delivery: delivery ? 1 : 0, photo_count: 3, video: 0, instruction: !isMaterial && instruction ? 1 : 0, docs: !isMaterial && docs ? 1 : 0, status: 'pending', created_at: dateOffset(0),
   };
   await insert('listings', listing);
