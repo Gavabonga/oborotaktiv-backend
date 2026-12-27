@@ -49,13 +49,14 @@ router.post('/', authRequired, requireRole('company'), asyncHandler(async (req, 
   const used = await query("SELECT COUNT(*) AS count FROM listings WHERE owner_id = $1 AND status IN ('active', 'pending')", [user.id]);
   if (Number(used.rows[0].count) >= tariff.rows[0].listings_limit) return res.status(409).json({ error: 'Лимит пакета исчерпан' });
   const { type = 'sale', category, subcategory, title, description, condition = 'Б/у', specs = {}, price, rentPeriod, deposit, location = 'Рыбинск', delivery = false, instruction = false, docs = false } = req.body;
+  const isMaterial = category === 'Материалы';
   if (!category || !title || !description || price === undefined) return res.status(400).json({ error: 'Заполните обязательные поля' });
   const cleanLocation = String(location || 'Рыбинск').trim();
   if (!cleanLocation) return res.status(400).json({ error: 'Укажите город' });
   const listing = {
     id: uid('l'), owner_id: user.id, type, category, subcategory: subcategory || null, title: String(title).trim(), description: String(description).trim(), condition,
     specs: JSON.stringify(specs), price: Number(price), rent_period: type === 'rent' ? rentPeriod || 'мес.' : null, deposit: deposit === undefined ? null : Number(deposit), location: cleanLocation,
-    delivery: delivery ? 1 : 0, photo_count: 3, video: 0, instruction: instruction ? 1 : 0, docs: docs ? 1 : 0, status: 'pending', created_at: dateOffset(0),
+    delivery: delivery ? 1 : 0, photo_count: 3, video: 0, instruction: !isMaterial && instruction ? 1 : 0, docs: !isMaterial && docs ? 1 : 0, status: 'pending', created_at: dateOffset(0),
   };
   await insert('listings', listing);
   res.status(201).json({ item: listingToApi(listing) });
