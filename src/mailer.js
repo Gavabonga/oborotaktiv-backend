@@ -18,6 +18,12 @@ function hashVerificationCode(code) {
   return crypto.createHash('sha256').update(String(code)).digest('hex');
 }
 
+// Подтверждение email можно выключить переменной EMAIL_VERIFICATION=false (пока нет почты с доменом).
+// По умолчанию подтверждение включено.
+function isEmailVerificationRequired() {
+  return process.env.EMAIL_VERIFICATION !== 'false';
+}
+
 function smtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
@@ -131,4 +137,4 @@ async function sendVerificationEmail(email, code) {
   return { delivered: true, demo: false };
 }
 
-module.exports = { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, smtpConfigured, resendConfigured, brevoConfigured, emailConfigured };
+module.exports = { isEmailVerificationRequired, generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, smtpConfigured, resendConfigured, brevoConfigured, emailConfigured };

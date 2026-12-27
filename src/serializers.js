@@ -1,3 +1,4 @@
+const { isEmailVerificationRequired } = require('./mailer');
 function userToApi(user) {
   if (!user) return null;
   return {
@@ -10,7 +11,7 @@ function userToApi(user) {
     region: user.region,
     publicId: user.public_id,
     verified: Boolean(user.verified),
-    emailVerified: Number(user.email_verified) === 1,
+    emailVerified: Number(user.email_verified) === 1 || !isEmailVerificationRequired(),
     rating: Number(user.rating) || 0,
     dealsCount: Number(user.deals_count) || 0,
     email: user.email,

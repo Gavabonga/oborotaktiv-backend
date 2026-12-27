@@ -1,6 +1,7 @@
 const express = require('express');
 const { query } = require('../db');
 const { authRequired } = require('../auth');
+const { isEmailVerificationRequired } = require('../mailer');
 const { dealToApi, messageToApi, userToApi, listingToApi } = require('../serializers');
 const { asyncHandler, uid, dateOffset, now, insert, canAccessDeal } = require('../utils');
 
@@ -27,7 +28,7 @@ async function getDealWithMessages(id) {
 router.post('/', authRequired, asyncHandler(async (req, res) => {
   const { listingId, comment } = req.body;
   if (['admin', 'partner'].includes(req.user.role)) return res.status(403).json({ error: 'Эта роль не может создавать сделку' });
-  if (Number(req.user.email_verified) !== 1) return res.status(403).json({ error: 'Сначала подтвердите email', requiresEmailVerification: true });
+  if (isEmailVerificationRequired() && Number(req.user.email_verified) !== 1) return res.status(403).json({ error: 'Сначала подтвердите email', requiresEmailVerification: true });
   const listingResult = await query('SELECT * FROM listings WHERE id = $1', [listingId]);
   const listing = listingResult.rows[0];
   if (!listing || listing.status !== 'active') return res.status(404).json({ error: 'Активное объявление не найдено' });

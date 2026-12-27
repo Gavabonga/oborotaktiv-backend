@@ -3,7 +3,7 @@ const { query } = require('../db');
 const { hashPassword, checkPassword, signToken, authRequired } = require('../auth');
 const { userToApi } = require('../serializers');
 const { asyncHandler, uid, dateOffset, insert, now } = require('../utils');
-const { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail } = require('../mailer');
+const { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, isEmailVerificationRequired } = require('../mailer');
 
 const router = express.Router();
 
@@ -47,9 +47,12 @@ router.post('/register', asyncHandler(async (req, res) => {
   const user = {
     id: uid('u'), role, name: String(name).trim(), legal_name: legalName || name, display_name: role === 'company' ? `${companyType || 'Прочая'} компания` : name,
     company_type: role === 'company' ? companyType || 'Прочая' : null, region: 'Рыбинск', public_id: Math.floor(1000 + Math.random() * 9000), verified: 0, rating: 0, deals_count: 0,
-    email: String(email).toLowerCase(), email_verified: 0, phone: phone || null, inn: inn || null, password_hash: hashPassword(password), package_key: null, package_status: 'none', package_expires: null, created_at: dateOffset(0),
+    email: String(email).toLowerCase(), email_verified: isEmailVerificationRequired() ? 0 : 1, phone: phone || null, inn: inn || null, password_hash: hashPassword(password), package_key: null, package_status: 'none', package_expires: null, created_at: dateOffset(0),
   };
   await insert('users', user);
+  if (!isEmailVerificationRequired()) {
+    return res.status(201).json({ token: signToken(user), user: userToApi(user), emailVerification: { required: false } });
+  }
   const issued = await issueVerificationCode(user.id, user.email);
   res.status(201).json({
     token: signToken(user),
@@ -86,7 +89,7 @@ router.post('/resend-verification', asyncHandler(async (req, res) => {
   const userResult = await query('SELECT * FROM users WHERE email = $1', [String(email).toLowerCase()]);
   const user = userResult.rows[0];
   if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
-  if (Number(user.email_verified) === 1) return res.json({ emailVerification: { required: false } });
+  if (Number(user.email_verified) === 1 || !isEmailVerificationRequired()) return res.json({ emailVerification: { required: false } });
   const issued = await issueVerificationCode(user.id, user.email);
   res.json({ emailVerification: verificationPayload(issued) });
 }));
@@ -98,7 +101,7 @@ router.post('/login', asyncHandler(async (req, res) => {
   if (!user || !checkPassword(String(password || ''), user.password_hash)) {
     return res.status(401).json({ error: 'Неверный email или пароль' });
   }
-  const needsVerification = Number(user.email_verified) !== 1;
+  const needsVerification = isEmailVerificationRequired() && Number(user.email_verified) !== 1;
   res.json({
     token: signToken(user),
     user: userToApi(user),

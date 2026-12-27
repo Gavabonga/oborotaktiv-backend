@@ -156,6 +156,8 @@ test('admin verifies a pending company', async () => {
 });
 
 test('admin cleans up unverified accounts without history and protects active users', async () => {
+  const previousVerification = process.env.EMAIL_VERIFICATION;
+  process.env.EMAIL_VERIFICATION = 'true';
   const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@demo.ru', password: 'demo1234' }).expect(200);
   const adminAuth = `Bearer ${adminLogin.body.token}`;
   const junkEmail = `junk_${Date.now()}@example.ru`;
@@ -177,6 +179,7 @@ test('admin cleans up unverified accounts without history and protects active us
 
   // Администратор и сам себя удалить не может.
   await request(app).delete(`/api/admin/users/${adminLogin.body.user.id}`).set('Authorization', adminAuth).expect(400);
+  process.env.EMAIL_VERIFICATION = previousVerification;
 });
 
 test('non-admin cannot use cleanup or delete users', async () => {
