@@ -22,10 +22,45 @@ function smtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
+// Основной способ в production: Resend через HTTP API (SMTP-порты на Render часто заблокированы).
+function resendConfigured() {
+  return Boolean(process.env.RESEND_API_KEY);
+}
+
+function emailConfigured() {
+  return resendConfigured() || smtpConfigured();
+}
+
+function fromAddress() {
+  return process.env.MAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER || 'onboarding@resend.dev';
+}
+
 function isDemoCodeEnabled() {
   if (process.env.EMAIL_DEMO_CODE !== undefined) return process.env.EMAIL_DEMO_CODE === 'true';
-  // Без SMTP код можно показать только вне production; с SMTP — никогда по умолчанию.
-  return !smtpConfigured() && process.env.NODE_ENV !== 'production';
+  // Без настроенной почты код можно показать только вне production.
+  return !emailConfigured() && process.env.NODE_ENV !== 'production';
+}
+
+async function sendViaResend(email, code) {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: `ОборотАКТИВ <${fromAddress()}>`,
+      to: [email],
+      subject: 'Код подтверждения email — ОборотАКТИВ',
+      text: `Ваш код подтверждения: ${code}\n\nКод действителен 15 минут. Если вы не регистрировались на ОборотАКТИВ, просто проигнорируйте это письмо.`,
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Resend API ${response.status}: ${body.slice(0, 300)}`);
+  }
+  return { delivered: true, demo: false, provider: 'resend' };
 }
 
 let transporter = null;
@@ -44,6 +79,7 @@ function getTransporter() {
 }
 
 async function sendVerificationEmail(email, code) {
+  if (resendConfigured()) return sendViaResend(email, code);
   if (!smtpConfigured()) {
     if (process.env.NODE_ENV === 'production') {
       throw Object.assign(new Error('Email service is not configured'), { status: 503 });
@@ -61,4 +97,4 @@ async function sendVerificationEmail(email, code) {
   return { delivered: true, demo: false };
 }
 
-module.exports = { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, smtpConfigured };
+module.exports = { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, smtpConfigured, resendConfigured, emailConfigured };
