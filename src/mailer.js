@@ -22,17 +22,50 @@ function smtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
-// Основной способ в production: Resend через HTTP API (SMTP-порты на Render часто заблокированы).
+// Основной способ в production: Brevo через HTTP API. Нужен только подтверждённый
+// отправитель-адрес (свой ящик), домен не требуется. SMTP-порты на Render часто заблокированы.
+function brevoConfigured() {
+  return Boolean(process.env.BREVO_API_KEY);
+}
+
+// Запасной вариант: Resend (без подтверждённого домена пишет только владельцу аккаунта).
 function resendConfigured() {
   return Boolean(process.env.RESEND_API_KEY);
 }
 
 function emailConfigured() {
-  return resendConfigured() || smtpConfigured();
+  return brevoConfigured() || resendConfigured() || smtpConfigured();
 }
 
 function fromAddress() {
   return process.env.MAIL_FROM || process.env.SMTP_FROM || process.env.SMTP_USER || 'onboarding@resend.dev';
+}
+
+function verificationText(code) {
+  return `Ваш код подтверждения: ${code}\n\nКод действителен 15 минут. Если вы не регистрировались на ОборотАКТИВ, просто проигнорируйте это письмо.`;
+}
+
+async function sendViaBrevo(email, code) {
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'api-key': process.env.BREVO_API_KEY,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      sender: { name: 'ОборотАКТИВ', email: fromAddress() },
+      to: [{ email }],
+      subject: 'Код подтверждения email — ОборотАКТИВ',
+      textContent: verificationText(code),
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Brevo API ${response.status}: ${body.slice(0, 300)}`);
+  }
+  return { delivered: true, demo: false, provider: 'brevo' };
 }
 
 function isDemoCodeEnabled() {
@@ -79,6 +112,7 @@ function getTransporter() {
 }
 
 async function sendVerificationEmail(email, code) {
+  if (brevoConfigured()) return sendViaBrevo(email, code);
   if (resendConfigured()) return sendViaResend(email, code);
   if (!smtpConfigured()) {
     if (process.env.NODE_ENV === 'production') {
@@ -97,4 +131,4 @@ async function sendVerificationEmail(email, code) {
   return { delivered: true, demo: false };
 }
 
-module.exports = { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, smtpConfigured, resendConfigured, emailConfigured };
+module.exports = { generateVerificationCode, hashVerificationCode, isDemoCodeEnabled, sendVerificationEmail, smtpConfigured, resendConfigured, brevoConfigured, emailConfigured };
