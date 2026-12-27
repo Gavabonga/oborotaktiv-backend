@@ -42,6 +42,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
 router.post('/', authRequired, requireRole('company'), asyncHandler(async (req, res) => {
   const user = req.user;
+  if (Number(user.email_verified) !== 1) return res.status(403).json({ error: 'Сначала подтвердите email', requiresEmailVerification: true });
   if (!user.verified) return res.status(403).json({ error: 'Сначала подтвердите компанию' });
   if (!user.package_key || user.package_status !== 'active') return res.status(403).json({ error: 'Нужен активный пакет' });
   const tariff = await query('SELECT * FROM tariffs WHERE package_key = $1', [user.package_key]);
