@@ -18,6 +18,7 @@ app.use('/api/rentals', require('./routes/rentals'));
 app.use('/api', require('./routes/partners'));
 app.use('/api', require('./routes/packages'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/support', require('./routes/support'));
 
 app.use((req, res) => res.status(404).json({ error: 'API route not found' }));
 app.use((error, req, res, next) => {

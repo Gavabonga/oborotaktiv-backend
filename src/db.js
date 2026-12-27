@@ -20,6 +20,9 @@ if (useMemory) {
 
 async function initDb() {
   if (!useMemory) await pool.query(schema);
+  // Миграция для существующих баз: новые пользователи unverified=0,
+  // существующие сохраняют доступ (DEFAULT 1).
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 1');
   const { seed, seedTariffs } = require('./seed');
   if (config.seedDemo) await seed(pool);
   else await seedTariffs(pool);

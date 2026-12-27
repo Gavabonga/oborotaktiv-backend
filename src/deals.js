@@ -25,8 +25,9 @@ async function getDealWithMessages(id) {
 }
 
 router.post('/', authRequired, asyncHandler(async (req, res) => {
-  const { listingId } = req.body;
+  const { listingId, comment } = req.body;
   if (['admin', 'partner'].includes(req.user.role)) return res.status(403).json({ error: 'Эта роль не может создавать сделку' });
+  if (Number(req.user.email_verified) !== 1) return res.status(403).json({ error: 'Сначала подтвердите email', requiresEmailVerification: true });
   const listingResult = await query('SELECT * FROM listings WHERE id = $1', [listingId]);
   const listing = listingResult.rows[0];
   if (!listing || listing.status !== 'active') return res.status(404).json({ error: 'Активное объявление не найдено' });
@@ -45,7 +46,9 @@ router.post('/', authRequired, asyncHandler(async (req, res) => {
     payment_status: listing.type === 'rent' ? 'pending' : null, next_payment: listing.type === 'rent' ? nextPayment : null,
   };
   await insert('deals', deal);
-  await insert('deal_messages', { id: uid('m'), deal_id: deal.id, from_user_id: null, text: isPurchase ? 'Продавец откликнулся на заявку на покупку.' : 'Сделка создана после отклика на объявление.', created_at: now() });
+  const cleanComment = String(comment || '').trim().slice(0, 1000);
+  const systemText = isPurchase ? 'Продавец откликнулся на заявку на покупку.' : 'Сделка создана после отклика на объявление.';
+  await insert('deal_messages', { id: uid('m'), deal_id: deal.id, from_user_id: null, text: cleanComment ? `${systemText} Комментарий покупателя: ${cleanComment}` : systemText, created_at: now() });
   res.status(201).json({ item: await getDealWithMessages(deal.id) });
 }));
 

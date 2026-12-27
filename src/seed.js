@@ -47,7 +47,10 @@ async function seed(pool, { includeDemo = true } = {}) {
     { id: 'u_company5', role: 'company', name: 'МеталлСнаб', legal_name: 'ООО «МеталлСнаб»', display_name: 'МеталлСнаб', company_type: 'Производственная', region: 'Ярославль', public_id: 8503, verified: 1, rating: 4.9, deals_count: 7, email: 'metall@demo.ru', phone: '+7 (900) 000-85-03', inn: '7612000043', password_hash: passwordHash, package_key: 'premium', package_status: 'active', package_expires: dateOffset(45), created_at: dateOffset(-14) },
     { id: 'u_individual2', role: 'individual', name: 'Мария Соколова', legal_name: 'Мария Соколова', display_name: 'Мария Соколова', company_type: null, region: 'Углич', public_id: 5602, verified: 1, rating: 4.8, deals_count: 1, email: 'maria@demo.ru', phone: '+7 (900) 000-56-02', inn: null, password_hash: passwordHash, package_key: null, package_status: 'none', package_expires: null, created_at: dateOffset(-12) },
   ];
-  for (const user of users) if (!existingUserIds.has(user.id)) await insert(pool, 'users', user);
+  for (const user of users) {
+    user.email_verified = 1;
+    if (!existingUserIds.has(user.id)) await insert(pool, 'users', user);
+  }
 
   const listings = [
     { id: 'l1', owner_id: 'u_company', type: 'rent', category: 'Строительная техника', subcategory: 'Экскаваторы', title: 'Экскаватор CAT 320', description: 'Работоспособный экскаватор после планового обслуживания. Готов к аренде, есть документация и инструктаж.', condition: 'Б/у', specs: JSON.stringify({ manufacturer: 'CAT', year: '2018', power: '150 л.с.', weight: '20 т', dimensions: '8000 × 2500 × 3000 мм' }), price: 45000, rent_period: 'мес.', deposit: 50000, location: 'Рыбинск', delivery: 1, photo_count: 6, video: 0, instruction: 1, docs: 1, status: 'active', created_at: dateOffset(-4) },
