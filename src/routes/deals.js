@@ -25,23 +25,30 @@ async function getDealWithMessages(id) {
 }
 
 router.post('/', authRequired, asyncHandler(async (req, res) => {
-  const { listingId } = req.body;
+  const { listingId, comment } = req.body;
   if (['admin', 'partner'].includes(req.user.role)) return res.status(403).json({ error: 'Эта роль не может создавать сделку' });
+  if (Number(req.user.email_verified) !== 1) return res.status(403).json({ error: 'Сначала подтвердите email', requiresEmailVerification: true });
   const listingResult = await query('SELECT * FROM listings WHERE id = $1', [listingId]);
   const listing = listingResult.rows[0];
   if (!listing || listing.status !== 'active') return res.status(404).json({ error: 'Активное объявление не найдено' });
   if (listing.owner_id === req.user.id) return res.status(400).json({ error: 'Нельзя откликнуться на собственное объявление' });
-  const existing = await query('SELECT id FROM deals WHERE listing_id = $1 AND buyer_id = $2', [listingId, req.user.id]);
+  const existing = await query('SELECT id FROM deals WHERE listing_id = $1 AND (buyer_id = $2 OR seller_id = $2)', [listingId, req.user.id]);
   if (existing.rows[0]) return res.json({ item: await getDealWithMessages(existing.rows[0].id) });
+  const isPurchase = listing.type === 'purchase';
+  const sellerId = isPurchase ? req.user.id : listing.owner_id;
+  const buyerId = isPurchase ? listing.owner_id : req.user.id;
+  const dealType = isPurchase ? 'sale' : listing.type;
   const nextPayment = dateOffset(3);
   const deal = {
-    id: uid('d'), listing_id: listingId, seller_id: listing.owner_id, buyer_id: req.user.id, type: listing.type, status: 'new', created_at: dateOffset(0),
+    id: uid('d'), listing_id: listingId, seller_id: sellerId, buyer_id: buyerId, type: dealType, status: 'new', created_at: dateOffset(0),
     rental_start: listing.type === 'rent' ? dateOffset(1) : null, rental_end: listing.type === 'rent' ? dateOffset(365) : null,
     rental_amount: listing.type === 'rent' ? listing.price : null, payment_day: listing.type === 'rent' ? Number(nextPayment.slice(-2)) : null,
     payment_status: listing.type === 'rent' ? 'pending' : null, next_payment: listing.type === 'rent' ? nextPayment : null,
   };
   await insert('deals', deal);
-  await insert('deal_messages', { id: uid('m'), deal_id: deal.id, from_user_id: null, text: 'Сделка создана после отклика на объявление.', created_at: now() });
+  const cleanComment = String(comment || '').trim().slice(0, 1000);
+  const systemText = isPurchase ? 'Продавец откликнулся на заявку на покупку.' : 'Сделка создана после отклика на объявление.';
+  await insert('deal_messages', { id: uid('m'), deal_id: deal.id, from_user_id: null, text: cleanComment ? `${systemText} Комментарий покупателя: ${cleanComment}` : systemText, created_at: now() });
   res.status(201).json({ item: await getDealWithMessages(deal.id) });
 }));
 
