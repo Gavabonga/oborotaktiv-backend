@@ -25,7 +25,9 @@ router.get('/', asyncHandler(async (req, res) => {
   if (maxPrice !== undefined && maxPrice !== '') clauses.push(`price <= ${addParam(Number(maxPrice))}`);
   const order = sort === 'price-asc' ? 'price ASC' : sort === 'price-desc' ? 'price DESC' : 'created_at DESC';
   const result = await query(`SELECT * FROM listings WHERE ${clauses.join(' AND ')} ORDER BY ${order}`, params);
-  res.json({ items: result.rows.map(listingToApi), count: result.rows.length });
+  // Продвигаемые объявления показываются первыми; порядок внутри групп сохраняется.
+  const items = result.rows.map(listingToApi).sort((a, b) => Number(b.promoted) - Number(a.promoted));
+  res.json({ items, count: items.length });
 }));
 
 router.get('/mine', authRequired, asyncHandler(async (req, res) => {
@@ -62,6 +64,25 @@ router.post('/', authRequired, requireRole('company'), asyncHandler(async (req, 
   };
   await insert('listings', listing);
   res.status(201).json({ item: listingToApi(listing) });
+}));
+
+// Демо-продвижение: без оплаты, срок и цены пока заглушки (тарифы согласуются отдельно).
+const PROMOTION_PLANS = { '7d': 7, '30d': 30 };
+
+router.post('/:id/promotion', authRequired, asyncHandler(async (req, res) => {
+  const result = await query('SELECT * FROM listings WHERE id = $1', [req.params.id]);
+  const listing = result.rows[0];
+  if (!listing) return res.status(404).json({ error: 'Объявление не найдено' });
+  const isAdmin = req.user.role === 'admin';
+  if (!isAdmin && listing.owner_id !== req.user.id) return res.status(403).json({ error: 'Недостаточно прав' });
+  if (!isAdmin && isEmailVerificationRequired() && Number(req.user.email_verified) !== 1) return res.status(403).json({ error: 'Сначала подтвердите email', requiresEmailVerification: true });
+  if (listing.status !== 'active') return res.status(400).json({ error: 'Продвигать можно только активное объявление' });
+  if (listing.type === 'purchase') return res.status(400).json({ error: 'Заявки на покупку не продвигаются' });
+  const days = PROMOTION_PLANS[req.body.plan];
+  if (!days) return res.status(400).json({ error: 'Выберите срок продвижения: 7d или 30d' });
+  const until = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  await query('UPDATE listings SET promoted_until = $1 WHERE id = $2', [until, listing.id]);
+  res.json({ item: listingToApi({ ...listing, promoted_until: until }) });
 }));
 
 router.patch('/:id/status', authRequired, asyncHandler(async (req, res) => {

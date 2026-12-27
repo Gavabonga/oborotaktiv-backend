@@ -48,6 +48,8 @@ function listingToApi(listing) {
     docs: Boolean(listing.docs),
     status: listing.status,
     createdAt: listing.created_at,
+    promoted: Boolean(listing.promoted_until && new Date(listing.promoted_until).getTime() > Date.now()),
+    promotedUntil: listing.promoted_until || null,
   };
 }
 

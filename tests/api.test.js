@@ -212,3 +212,18 @@ test('audit files: upload, attach to partner request, download with access check
   assert.equal(download.body.toString(), '%PDF-1.4 test audit document');
   await request(app).get(`/api/files/${fileId}`).set('Authorization', `Bearer ${(await request(app).post('/api/auth/login').send({ email: 'individual@demo.ru', password: 'demo1234' })).body.token}`).expect(403);
 });
+
+test('paid promotion demo: owner activates, promoted listings come first, others are refused', async () => {
+  const owner = (await request(app).post('/api/auth/login').send({ email: 'company@demo.ru', password: 'demo1234' }).expect(200)).body.token;
+  const other = (await request(app).post('/api/auth/login').send({ email: 'metal@demo.ru', password: 'demo1234' }).expect(200)).body.token;
+  await request(app).post('/api/listings/l1/promotion').set('Authorization', `Bearer ${other}`).send({ plan: '7d' }).expect(403);
+  const buyer = (await request(app).post('/api/auth/login').send({ email: 'buyer@demo.ru', password: 'demo1234' }).expect(200)).body.token;
+  await request(app).post('/api/listings/l11/promotion').set('Authorization', `Bearer ${buyer}`).send({ plan: '7d' }).expect(400);
+  await request(app).post('/api/listings/l1/promotion').set('Authorization', `Bearer ${owner}`).send({ plan: '1y' }).expect(400);
+  const promoted = await request(app).post('/api/listings/l1/promotion').set('Authorization', `Bearer ${owner}`).send({ plan: '7d' }).expect(200);
+  assert.equal(promoted.body.item.promoted, true);
+  assert.ok(promoted.body.item.promotedUntil);
+  const catalog = await request(app).get('/api/listings').expect(200);
+  assert.equal(catalog.body.items[0].id, 'l1');
+  assert.equal(catalog.body.items[0].promoted, true);
+});
