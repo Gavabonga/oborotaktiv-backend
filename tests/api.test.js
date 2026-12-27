@@ -154,3 +154,33 @@ test('admin verifies a pending company', async () => {
   const overview = await request(app).get('/api/admin/overview').set('Authorization', `Bearer ${token}`).expect(200);
   assert.equal(overview.body.pendingUsers.some(user => user.id === 'u_newco'), false);
 });
+
+test('admin cleans up unverified accounts without history and protects active users', async () => {
+  const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@demo.ru', password: 'demo1234' }).expect(200);
+  const adminAuth = `Bearer ${adminLogin.body.token}`;
+  const junkEmail = `junk_${Date.now()}@example.ru`;
+  await request(app).post('/api/auth/register').send({ role: 'individual', name: 'Мусор', email: junkEmail, password: 'password123' }).expect(201);
+
+  const preview = await request(app).post('/api/admin/users/cleanup').set('Authorization', adminAuth).send({}).expect(200);
+  assert.equal(preview.body.dryRun, true);
+  const junk = preview.body.items.find(item => item.email === junkEmail);
+  assert.ok(junk, 'junk account must be listed in preview');
+
+  const removed = await request(app).post('/api/admin/users/cleanup').set('Authorization', adminAuth).send({ dryRun: false }).expect(200);
+  assert.ok(removed.body.items.some(item => item.email === junkEmail));
+  await request(app).delete(`/api/admin/users/${junk.id}`).set('Authorization', adminAuth).expect(404);
+
+  // Пользователь с объявлением (демо-компания) удаляться не должен.
+  const companyUser = await request(app).post('/api/auth/login').send({ email: 'company@demo.ru', password: 'demo1234' }).expect(200);
+  const blocked = await request(app).delete(`/api/admin/users/${companyUser.body.user.id}`).set('Authorization', adminAuth).expect(409);
+  assert.match(blocked.body.error, /Удаление запрещено/);
+
+  // Администратор и сам себя удалить не может.
+  await request(app).delete(`/api/admin/users/${adminLogin.body.user.id}`).set('Authorization', adminAuth).expect(400);
+});
+
+test('non-admin cannot use cleanup or delete users', async () => {
+  const login = await request(app).post('/api/auth/login').send({ email: 'individual@demo.ru', password: 'demo1234' }).expect(200);
+  await request(app).post('/api/admin/users/cleanup').set('Authorization', `Bearer ${login.body.token}`).send({}).expect(403);
+  await request(app).delete('/api/admin/users/u_newco').set('Authorization', `Bearer ${login.body.token}`).expect(403);
+});

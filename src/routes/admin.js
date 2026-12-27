@@ -53,4 +53,65 @@ router.patch('/tariffs', asyncHandler(async (req, res) => {
   res.json({ items: result.rows.map(tariffToApi) });
 }));
 
+// Связи пользователя, которые мешают удалению.
+async function userActivity(userId) {
+  const checks = {
+    listings: 'SELECT COUNT(*) AS count FROM listings WHERE owner_id = $1',
+    deals: 'SELECT COUNT(*) AS count FROM deals WHERE seller_id = $1 OR buyer_id = $1',
+    partnerRequests: 'SELECT COUNT(*) AS count FROM partner_requests WHERE partner_id = $1',
+    payments: 'SELECT COUNT(*) AS count FROM payments WHERE user_id = $1',
+    messages: 'SELECT COUNT(*) AS count FROM deal_messages WHERE from_user_id = $1',
+  };
+  const activity = {};
+  for (const [key, text] of Object.entries(checks)) {
+    const result = await query(text, [userId]);
+    activity[key] = Number(result.rows[0].count);
+  }
+  return activity;
+}
+
+function hasHistory(activity) {
+  // Пользователи с объявлениями, сделками и заявками не удаляются: иначе сломается история сделок.
+  return activity.listings > 0 || activity.deals > 0 || activity.partnerRequests > 0 || activity.messages > 0;
+}
+
+async function deleteUserRows(userId) {
+  await query('DELETE FROM email_verifications WHERE user_id = $1', [userId]);
+  await query('UPDATE support_tickets SET user_id = NULL WHERE user_id = $1', [userId]);
+  await query('DELETE FROM payments WHERE user_id = $1', [userId]);
+  await query('DELETE FROM users WHERE id = $1', [userId]);
+}
+
+router.delete('/users/:id', asyncHandler(async (req, res) => {
+  const found = await query('SELECT * FROM users WHERE id = $1', [req.params.id]);
+  const target = found.rows[0];
+  if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'Нельзя удалить самого себя' });
+  if (target.role === 'admin') return res.status(400).json({ error: 'Администраторов удалять нельзя' });
+  const activity = await userActivity(target.id);
+  if (hasHistory(activity)) {
+    return res.status(409).json({ error: 'У пользователя есть объявления, сделки или заявки. Удаление запрещено, чтобы не сломать историю.', activity });
+  }
+  await deleteUserRows(target.id);
+  res.json({ deleted: true, id: target.id, email: target.email });
+}));
+
+// Очистка «мусорных» аккаунтов: email не подтверждён и нет никакой активности.
+// По умолчанию только показывает список (dryRun), удаляет при dryRun: false.
+router.post('/users/cleanup', asyncHandler(async (req, res) => {
+  const dryRun = req.body.dryRun !== false;
+  const unverified = await query("SELECT * FROM users WHERE email_verified = 0 AND role != 'admin'");
+  const candidates = [];
+  for (const user of unverified.rows) {
+    const activity = await userActivity(user.id);
+    if (!hasHistory(activity) && activity.payments === 0) {
+      candidates.push({ id: user.id, email: user.email, name: user.name, createdAt: user.created_at });
+    }
+  }
+  if (!dryRun) {
+    for (const item of candidates) await deleteUserRows(item.id);
+  }
+  res.json({ dryRun, count: candidates.length, items: candidates });
+}));
+
 module.exports = router;
