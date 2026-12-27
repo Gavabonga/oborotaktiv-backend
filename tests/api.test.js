@@ -30,18 +30,62 @@ test('catalog filters', async () => {
   assert.equal(response.body.items[0].id, 'l1');
 });
 
+test('catalog filters by location', async () => {
+  const response = await request(app).get('/api/listings?location=Ярославль&q=Токарный').expect(200);
+  assert.equal(response.body.count, 1);
+  assert.equal(response.body.items[0].id, 'l2');
+  assert.equal(response.body.items[0].location, 'Ярославль');
+});
+
 test('company publishes and admin moderates', async () => {
   await request(app).post('/api/listings').send({ title: 'Без авторизации' }).expect(401);
   const companyLogin = await request(app).post('/api/auth/login').send({ email: 'company@demo.ru', password: 'demo1234' }).expect(200);
   const token = companyLogin.body.token;
   const published = await request(app).post('/api/listings').set('Authorization', `Bearer ${token}`).send({
-    type: 'sale', category: 'Строительная техника', title: 'Тестовый API погрузчик', description: 'Проверка backend API', condition: 'Б/у', price: 123000, specs: { year: '2020' },
+    type: 'sale', category: 'Строительная техника', title: 'Тестовый API погрузчик', description: 'Проверка backend API', condition: 'Б/у', price: 123000, location: 'Тутаев', specs: { year: '2020' },
   }).expect(201);
   assert.equal(published.body.item.status, 'pending');
+  assert.equal(published.body.item.location, 'Тутаев');
   const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@demo.ru', password: 'demo1234' }).expect(200);
   await request(app).patch(`/api/admin/listings/${published.body.item.id}/moderate`).set('Authorization', `Bearer ${adminLogin.body.token}`).send({ status: 'active' }).expect(200);
   const catalog = await request(app).get(`/api/listings/${published.body.item.id}`).expect(200);
   assert.equal(catalog.body.item.status, 'active');
+});
+
+test('materials are ordinary listings without equipment instructions or documents', async () => {
+  const companyLogin = await request(app).post('/api/auth/login').send({ email: 'company@demo.ru', password: 'demo1234' }).expect(200);
+  const published = await request(app).post('/api/listings').set('Authorization', `Bearer ${companyLogin.body.token}`).send({
+    type: 'sale', category: 'Материалы', subcategory: 'Текстиль', title: 'Тестовая ткань для спецодежды', description: 'Обычное объявление о материале', condition: 'Новое', price: 18500, location: 'Рыбинск', specs: { materialType: 'Ткань', composition: '100% хлопок' }, instruction: true, docs: true,
+  }).expect(201);
+  assert.equal(published.body.item.category, 'Материалы');
+  assert.equal(published.body.item.instruction, false);
+  assert.equal(published.body.item.docs, false);
+  const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@demo.ru', password: 'demo1234' }).expect(200);
+  await request(app).patch(`/api/admin/listings/${published.body.item.id}/moderate`).set('Authorization', `Bearer ${adminLogin.body.token}`).send({ status: 'active' }).expect(200);
+  const catalog = await request(app).get('/api/listings?category=Материалы&q=Тестовая').expect(200);
+  assert.equal(catalog.body.count, 1);
+  assert.equal(catalog.body.items[0].title, 'Тестовая ткань для спецодежды');
+});
+
+test('purchase request creates a sale deal with the responder as seller', async () => {
+  const buyerLogin = await request(app).post('/api/auth/login').send({ email: 'company@demo.ru', password: 'demo1234' }).expect(200);
+  const published = await request(app).post('/api/listings').set('Authorization', `Bearer ${buyerLogin.body.token}`).send({
+    type: 'purchase', category: 'Строительная техника', subcategory: 'Погрузчики', title: 'Нужен вилочный погрузчик', description: 'Ищем погрузчик для склада', condition: 'Б/у', price: 200000, location: 'Рыбинск', specs: { manufacturer: 'Toyota' },
+  }).expect(201);
+  assert.equal(published.body.item.type, 'purchase');
+  assert.equal(published.body.item.rentPeriod, null);
+  assert.equal(published.body.item.deposit, null);
+  const adminLogin = await request(app).post('/api/auth/login').send({ email: 'admin@demo.ru', password: 'demo1234' }).expect(200);
+  await request(app).patch(`/api/admin/listings/${published.body.item.id}/moderate`).set('Authorization', `Bearer ${adminLogin.body.token}`).send({ status: 'active' }).expect(200);
+  const sellerLogin = await request(app).post('/api/auth/login').send({ email: 'metal@demo.ru', password: 'demo1234' }).expect(200);
+  const response = await request(app).post('/api/deals').set('Authorization', `Bearer ${sellerLogin.body.token}`).send({ listingId: published.body.item.id }).expect(201);
+  assert.equal(response.body.item.type, 'sale');
+  assert.equal(response.body.item.sellerId, 'u_company2');
+  assert.equal(response.body.item.buyerId, 'u_company');
+  assert.equal(response.body.item.listing.type, 'purchase');
+  assert.equal(response.body.item.rental, null);
+  const sellerDeals = await request(app).get('/api/deals/mine').set('Authorization', `Bearer ${sellerLogin.body.token}`).expect(200);
+  assert.ok(sellerDeals.body.items.some(item => item.id === response.body.item.id));
 });
 
 test('demo company can create a deal and send a message', async () => {
@@ -71,6 +115,24 @@ test('public users do not expose contact details or company requisites', async (
 test('seed contains the corrected listing condition', async () => {
   const response = await request(app).get('/api/listings/l5').expect(200);
   assert.equal(response.body.item.condition, 'После ремонта');
+});
+
+test('demo seed includes companies, users, materials and purchase listings', async () => {
+  const users = await request(app).get('/api/users/public').expect(200);
+  assert.ok(users.body.items.some(user => user.id === 'u_company4' && user.displayName === 'СтройМаркет'));
+  assert.ok(users.body.items.some(user => user.id === 'u_company5' && user.displayName === 'МеталлСнаб'));
+  assert.ok(users.body.items.some(user => user.id === 'u_individual2' && user.name === 'Мария Соколова'));
+
+  const materials = await request(app).get('/api/listings?category=Материалы&type=sale').expect(200);
+  assert.ok(materials.body.items.some(item => item.id === 'l10' && item.title === 'Ткань для спецодежды'));
+  assert.ok(materials.body.items.some(item => item.id === 'l12' && item.title === 'Металлический лист 2 мм'));
+  assert.equal(materials.body.items.some(item => item.instruction || item.docs), false);
+
+  const purchases = await request(app).get('/api/listings?type=purchase').expect(200);
+  assert.ok(purchases.body.items.some(item => item.id === 'l11'));
+  assert.ok(purchases.body.items.some(item => item.id === 'l14'));
+  const materialRent = await request(app).get('/api/listings?category=Материалы&type=rent').expect(200);
+  assert.equal(materialRent.body.count, 0);
 });
 
 test('rental payment changes the API state', async () => {
